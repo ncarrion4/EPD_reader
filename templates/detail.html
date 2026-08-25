@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-store">
+<title>{{ doc.product_name or doc.filename }} — EPD Inventory</title>
+<link rel="stylesheet" href="/static/style.css?v=6">
+</head>
+<body>
+
+<header class="app-header">
+  <div class="header-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark">EP</span>
+      <span>
+        <span class="brand-overline">ENVIRONMENTAL DATA</span>
+        <span class="brand-name">EPD Inventory</span>
+      </span>
+    </a>
+    <nav class="nav">
+      <a class="nav-item active" href="/">Inventory</a>
+      <a class="nav-item" href="/export.csv">Export</a>
+      {% if password_enabled %}
+      <form method="post" action="/logout"><button class="nav-item nav-button">Sign out</button></form>
+      {% endif %}
+    </nav>
+  </div>
+</header>
+
+<main class="page detail-page">
+  <div class="breadcrumbs"><a href="/">Inventory</a><span>›</span><strong>{{ doc.filename }}</strong></div>
+
+  <section class="detail-heading">
+    <div>
+      <span class="eyebrow">EPD DETAIL</span>
+      <h1>{{ doc.filename }}</h1>
+      {% if doc.product_name and doc.product_name != doc.filename %}
+        <p>{{ doc.product_name }}</p>
+      {% endif %}
+    </div>
+    <div class="detail-actions">
+      <a class="btn btn-light" href="/download/{{ doc.id }}" target="_blank">Open PDF</a>
+      <form method="post" action="/reprocess/{{ doc.id }}">
+        <button class="btn btn-accent" type="submit">Reprocess</button>
+      </form>
+    </div>
+  </section>
+
+  {% if doc.status in ['queued','processing'] %}
+  <section class="processing-panel">
+    <div class="processing-top">
+      <div>
+        <span class="eyebrow">ANALYSIS IN PROGRESS</span>
+        <h2>{{ 'Preparing PDF…' if doc.status == 'queued' else 'Analysing EPD…' }}</h2>
+        <p>OCR, table extraction and indicator parsing are running in the background.</p>
+      </div>
+      <strong class="processing-pct">LIVE</strong>
+    </div>
+    <div class="processing-track"><span></span></div>
+  </section>
+  {% endif %}
+
+  {% if doc.error %}
+  <div class="danger-banner"><strong>Extraction error</strong><span>{{ doc.error }}</span></div>
+  {% endif %}
+
+  <section class="total-grid">
+    <article class="total-card total-gwp">
+      <div><span>GWP-total</span><small>A–D · sum of reported modules</small></div>
+      <strong>{{ '%.4f'|format(totals.GWP_tot) if totals.GWP_tot is not none else '—' }}</strong><em>kg CO₂e</em>
+    </article>
+    <article class="total-card">
+      <div><span>EPR</span><small>A–D · sum of reported modules</small></div>
+      <strong>{{ '%.4f'|format(totals.EPR) if totals.EPR is not none else '—' }}</strong><em>MJ</em>
+    </article>
+    <article class="total-card">
+      <div><span>EPNR</span><small>A–D · sum of reported modules</small></div>
+      <strong>{{ '%.4f'|format(totals.EPNR) if totals.EPNR is not none else '—' }}</strong><em>MJ</em>
+    </article>
+  </section>
+
+  <div class="total-note">
+    <strong>Total:</strong> arithmetic sum of the reported lifecycle modules, using A1–A3 where that consolidated value exists and avoiding double-counting A1/A2/A3. This is a comparison total, not a substitute for an official EPD total.
+  </div>
+
+  <section class="summary-grid">
+    <article><span>Status</span><strong><span class="status status-{{ doc.status }}">{{ doc.status }}</span></strong></article>
+    <article><span>Uploaded</span><strong>{{ doc.uploaded_at }}</strong></article>
+    <article><span>Processed</span><strong>{{ doc.processed_at or '—' }}</strong></article>
+    <article><span>Parser</span><strong>{{ doc.parser_version }}</strong></article>
+  </section>
+
+  <section class="plot-card single-focus">
+    <div class="plot-head">
+      <div>
+        <span class="eyebrow">PRODUCT-SPECIFIC LIFECYCLE</span>
+        <h2>Indicator profile by module</h2>
+        <p>This plot is only for <strong>{{ doc.filename }}</strong>. Positive and negative values are shown around a zero line.</p>
+      </div>
+      <div class="plot-tabs" id="plotTabs">
+        <button data-indicator="GWP_tot" class="active">GWP</button>
+        <button data-indicator="EPR">EPR</button>
+        <button data-indicator="EPNR">EPNR</button>
+      </div>
+    </div>
+    <div id="lifecycleChart" class="svg-lifecycle"></div>
+  </section>
+
+  <section class="table-card detail-table-card">
+    <div class="section-title-row">
+      <div>
+        <span class="eyebrow">LCA RESULTS</span>
+        <h2>Environmental performance results</h2>
+        <p>Same module structure as the source EPD. When A1, A2 and A3 are reported separately, they stay separate; A1–A3 appears only when the source reports it. Click a missing cell to pre-fill the manual-entry form for that indicator and module.</p>
+      </div>
+    </div>
+    <div class="table-scroll">
+      <table class="epd-matrix">
+        <thead id="matrixHead"></thead>
+        <tbody id="matrixBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  
+<section class="manual-editor" id="manualEditor">
+  <div class="section-title-row">
+    <div>
+      <span class="eyebrow">MANUAL DATA</span>
+      <h2>Add or correct a missing LCA value</h2>
+      <p>Use this when OCR cannot extract a value. Manual entries are labelled <strong>manual</strong> in the source records.</p>
+    </div>
+  </div>
+  <div class="manual-form-grid">
+    <label><span>Indicator</span><select id="manualIndicator" title="This choice is remembered on this browser"><option value="GWP_tot">GWP-total</option><option value="EPR">EPR</option><option value="EPNR">EPNR</option></select></label>
+    <label><span>Lifecycle module</span><input id="manualPhase" list="phaseOptions" placeholder="A1-A3, A4, C/L, D/I"><datalist id="phaseOptions"><option value="A1-A3"><option value="A4"><option value="A5"><option value="B1"><option value="B2"><option value="B3"><option value="B4"><option value="B5"><option value="B6"><option value="B7"><option value="C1"><option value="C2"><option value="C3"><option value="C4"><option value="C/L"><option value="C/I"><option value="D"><option value="D/L"><option value="D/I"></datalist></label>
+    <label><span>Value</span><input id="manualValue" inputmode="decimal" placeholder="0.0000"></label>
+    <label><span>Unit</span><select id="manualUnit"><option value="kg CO₂e">kg CO₂e</option><option value="MJ">MJ</option><option value="kWh">kWh</option></select></label>
+    <button class="btn btn-accent manual-save" id="manualSave" type="button">Save value</button>
+  </div>
+  <div id="manualMessage" class="manual-message" hidden></div>
+</section>
+
+<section class="table-card detail-table-card compact-data">
+    <div class="section-title-row">
+      <div>
+        <span class="eyebrow">EXTRACTION DETAILS</span>
+        <h2>Source records</h2>
+        <p>Method and confidence for each extracted value.</p>
+      </div>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Indicator</th><th>Phase</th><th>Value</th><th>Unit</th><th>kWh</th><th>Method</th><th>Confidence</th></tr>
+        </thead>
+        <tbody>
+        {% for r in records %}
+          <tr>
+            <td><strong>{{ r.indicator }}</strong></td>
+            <td><span class="phase-chip">{{ r.phase }}</span></td>
+            <td class="mono">{{ r.value }}</td>
+            <td>{{ r.unit or '—' }}</td>
+            <td class="mono">{{ r.value_kWh if r.value_kWh is not none else '—' }}</td>
+            <td>{{ r.method or '—' }}</td>
+            <td>
+              <div class="confidence"><i><span style="width:{{ ((r.confidence or 0)*100)|round(0) }}%"></span></i>{{ '%.0f'|format((r.confidence or 0)*100) }}%</div>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+const records = {{ records|tojson }};
+
+/* Preserve the exact module structure reported by the EPD. */
+const reportedPhases = new Set(
+  records.map(r => String(r.phase || '').trim().toUpperCase()).filter(Boolean)
+);
+
+// Never invent an A1–A3 row when the source reports A1, A2 and A3 separately.
+// Conversely, use A1–A3 only when it is actually reported by the source.
+const earlyPhases = reportedPhases.has('A1-A3')
+  ? ['A1-A3']
+  : ['A1','A2','A3'].filter(p => reportedPhases.has(p));
+
+const middlePhases = [
+  'A4','A5',
+  'B1','B2','B3','B4','B5','B6','B7',
+  'C1','C2','C3','C4'
+].filter(p => reportedPhases.has(p));
+
+const dPhases = reportedPhases.has('D')
+  ? ['D']
+  : ['D/1','D/2','D/3'].filter(p => reportedPhases.has(p));
+
+const variantPhaseOrder = ['C/L','C/I','C/R','D/L','D/I']
+  .filter(p => reportedPhases.has(p));
+
+const phaseOrder = [...earlyPhases, ...middlePhases, ...dPhases, ...variantPhaseOrder];
+const config = {
+  GWP_tot: {label:'GWP-total', unit:'kg CO₂e'},
+  EPR:     {label:'EPR',       unit:'MJ'},
+  EPNR:    {label:'EPNR',      unit:'MJ'}
+};
+
+function asNumber(v) {
+  const n = Number(String(v ?? '').replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+}
+
+function fmt(v) {
+  return Number.isFinite(v)
+    ? new Intl.NumberFormat('en-GB', {maximumFractionDigits: 4}).format(v)
+    : '—';
+}
+
+function renderLifecycle(indicator) {
+  const box = document.getElementById('lifecycleChart');
+  const cfg = config[indicator];
+
+  const values = phaseOrder.map(phase => {
+    const row = records.find(r => r.indicator === indicator && r.phase === phase);
+    return {phase, value: row ? asNumber(row.value) : null};
+  });
+
+  const valid = values.filter(x => x.value !== null);
+  if (!valid.length) {
+    box.innerHTML = `
+      <div class="chart-empty">
+        <strong>No ${cfg.label} values were extracted.</strong>
+        <span>This indicator is not available for this EPD.</span>
+      </div>`;
+    return;
+  }
+
+  const maxAbs = Math.max(...valid.map(x => Math.abs(x.value)), 1);
+
+  const W = 1120;
+  const H = 390;
+  const left = 75;
+  const right = 90;
+  const top = 42;
+  const bottom = 68;
+  const plotW = W - left - right;
+  const plotH = H - top - bottom;
+  const zeroY = top + plotH / 2;
+  const colW = plotW / values.length;
+  const barW = Math.min(42, colW * 0.62);
+
+  const gridLines = [];
+  for (let i = 0; i <= 4; i++) {
+    const y = top + plotH * (i / 4);
+    gridLines.push(
+      `<line x1="${left}" y1="${y}" x2="${W-right}" y2="${y}" class="svg-grid"></line>`
+    );
+  }
+
+  let bars = '';
+  values.forEach((item, i) => {
+    const x = left + i * colW + (colW - barW) / 2;
+    const v = item.value;
+
+    if (v === null) {
+      bars += `
+        <g>
+          <rect x="${x}" y="${zeroY-1}" width="${barW}" height="2" rx="2" class="svg-missing"></rect>
+          <text x="${x + barW/2}" y="${H-35}" text-anchor="middle" class="svg-axis">${item.phase}</text>
+        </g>`;
+      return;
+    }
+
+    const ratio = Math.abs(v) / maxAbs;
+    const h = Math.max(3, ratio * (plotH * 0.45));
+    const y = v >= 0 ? zeroY - h : zeroY;
+    const cls = v >= 0 ? 'svg-bar-positive' : 'svg-bar-negative';
+    const valueY = v >= 0 ? y - 8 : y + h + 14;
+
+    bars += `
+      <g class="svg-bar-group">
+        <rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="7" class="${cls}">
+          <title>${item.phase}: ${fmt(v)} ${cfg.unit}</title>
+        </rect>
+        <text x="${x + barW/2}" y="${valueY}" text-anchor="middle" class="svg-value">${fmt(v)}</text>
+        <text x="${x + barW/2}" y="${H-35}" text-anchor="middle" class="svg-axis">${item.phase}</text>
+      </g>`;
+  });
+
+  box.innerHTML = `
+    <div class="svg-chart-title"><span>${cfg.label}</span><span>${cfg.unit}</span></div>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${cfg.label} by lifecycle module">
+      ${gridLines.join('')}
+      <line x1="${left}" y1="${zeroY}" x2="${W-right}" y2="${zeroY}" class="svg-zero"></line>
+      <text x="${left-10}" y="${top+5}" text-anchor="end" class="svg-scale">${fmt(maxAbs)}</text>
+      <text x="${left-10}" y="${zeroY+4}" text-anchor="end" class="svg-scale">0</text>
+      <text x="${left-10}" y="${top+plotH-1}" text-anchor="end" class="svg-scale">-${fmt(maxAbs)}</text>
+      ${bars}
+    </svg>`;
+}
+
+function renderMatrix() {
+  const indicators = [...new Set(records.map(r => r.indicator))];
+  const head = document.getElementById('matrixHead');
+  const body = document.getElementById('matrixBody');
+
+  head.innerHTML = `
+    <tr>
+      <th class="matrix-indicator">Indicator</th>
+      <th>Unit</th>
+      ${phaseOrder.map(p => `<th>${p}</th>`).join('')}
+    </tr>`;
+
+  body.innerHTML = indicators.map(indicator => {
+    const rows = records.filter(r => r.indicator === indicator);
+    const unit = rows[0]?.unit || '';
+    const map = new Map(rows.map(r => [r.phase, r]));
+    const cells = phaseOrder.map(phase => {
+      const row = map.get(phase);
+      if (!row) {
+        return `<td class="matrix-number matrix-missing" data-indicator="${indicator}" data-phase="${phase}" title="Click to enter a value">+</td>`;
+      }
+      const manual = String(row.method || '').toLowerCase() === 'manual' || String(row.source || '').toLowerCase() === 'manual';
+      return `<td class="matrix-number ${manual ? 'matrix-manual' : ''}" data-indicator="${indicator}" data-phase="${phase}" title="${manual ? 'Manual value' : 'Extracted value'}">${row.value}${manual ? '<span class="manual-dot" title="Manual entry">•</span>' : ''}</td>`;
+    }).join('');
+    return `
+      <tr>
+        <td class="matrix-indicator"><strong>${indicator}</strong></td>
+        <td class="matrix-unit">${unit}</td>
+        ${cells}
+      </tr>`;
+  }).join('');
+
+  body.querySelectorAll('.matrix-number').forEach(cell => {
+    cell.addEventListener('click', () => {
+      const indicator = cell.dataset.indicator;
+      const phase = cell.dataset.phase;
+      manualIndicator.value = indicator;
+      localStorage.setItem('epdManualIndicator', indicator);
+      syncManualUnit();
+      manualPhase.value = phase;
+      manualValue.value = '';
+      manualEditor.scrollIntoView({behavior:'smooth', block:'center'});
+      manualValue.focus();
+    });
+  });
+}
+
+document.querySelectorAll('#plotTabs button').forEach(button => {
+  button.addEventListener('click', () => {
+    document.querySelectorAll('#plotTabs button').forEach(b => b.classList.remove('active'));
+    button.classList.add('active');
+    renderLifecycle(button.dataset.indicator);
+  });
+});
+
+renderLifecycle('GWP_tot');
+renderMatrix();
+
+{% if doc.status in ['queued', 'processing'] %}
+setInterval(async () => {
+  try {
+    const response = await fetch('/api/document/{{ doc.id }}', {cache:'no-store'});
+    if (!response.ok) return;
+    const data = await response.json();
+    if (data.status === 'processed' || data.status === 'error') location.reload();
+  } catch (_) {}
+}, 1800);
+{% endif %}
+
+const manualSave=document.getElementById('manualSave');
+const manualMessage=document.getElementById('manualMessage');
+const manualEditor=document.getElementById('manualEditor');
+const manualIndicator=document.getElementById('manualIndicator');
+const manualPhase=document.getElementById('manualPhase');
+const manualValue=document.getElementById('manualValue');
+const manualUnit=document.getElementById('manualUnit');
+const manualKey='epdManualIndicator';
+const savedIndicator=localStorage.getItem(manualKey);
+if(savedIndicator && ['GWP_tot','EPR','EPNR'].includes(savedIndicator)) manualIndicator.value=savedIndicator;
+function syncManualUnit(){
+  const wanted=manualUnit.value;
+  manualUnit.innerHTML=manualIndicator.value==='GWP_tot'
+    ? '<option value="kg CO₂e">kg CO₂e</option>'
+    : '<option value="MJ">MJ</option><option value="kWh">kWh</option>';
+  if(wanted && [...manualUnit.options].some(o=>o.value===wanted)) manualUnit.value=wanted;
+}
+manualIndicator?.addEventListener('change',()=>{ localStorage.setItem(manualKey,manualIndicator.value); syncManualUnit(); });
+syncManualUnit();
+manualSave?.addEventListener('click',async()=>{
+  manualMessage.hidden=false;manualMessage.className='manual-message';manualMessage.textContent='Saving…';
+  localStorage.setItem(manualKey, manualIndicator.value);
+  const payload={indicator:manualIndicator.value,phase:manualPhase.value.trim(),value:manualValue.value,unit:manualUnit.value};
+  if(!payload.phase||payload.value===''){manualMessage.classList.add('error');manualMessage.textContent='Enter a lifecycle module and a numeric value.';return;}
+  try{
+    const r=await fetch('/api/document/{{ doc.id }}/manual-record',{method:'POST',headers:{'Content-Type':'application/json','Cache-Control':'no-store'},body:JSON.stringify(payload)});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok){manualMessage.classList.add('error');manualMessage.textContent=d.message||'Could not save the value.';return;}
+    manualMessage.classList.add('success');manualMessage.textContent='Manual value saved. Refreshing…';
+    setTimeout(()=>location.reload(),600);
+  }catch(_){manualMessage.classList.add('error');manualMessage.textContent='Could not contact the server.';}
+});
+
+</script>
+</body>
+</html>

@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-store">
+<title>EPD Inventory</title><link rel="stylesheet" href="/static/style.css?v=6">
+</head>
+<body>
+<header class="app-header"><div class="header-inner">
+<a class="brand" href="/"><span class="brand-mark">EP</span><span><span class="brand-overline">ENVIRONMENTAL DATA</span><span class="brand-name">EPD Inventory</span></span></a>
+<nav class="nav"><a class="nav-item active" href="/">Inventory</a><a class="nav-item" href="#analytics">Analytics</a><a class="nav-item" href="/export.csv">Export</a>{% if password_enabled %}<form method="post" action="/logout"><button class="nav-item nav-button">Sign out</button></form>{% endif %}</nav>
+</div></header>
+<main class="page">
+<div id="completionToast" class="completion-toast" hidden role="status" aria-live="polite"><span class="completion-icon">✓</span><div><strong id="completionTitle">EPD analysis completed</strong><span id="completionText"></span></div><button id="completionClose" type="button" aria-label="Close">×</button></div>
+<section class="page-heading"><div><span class="eyebrow">CURRENT WORKSPACE</span><h1>EPD Inventory</h1><p>Store, analyse and compare environmental product declarations in one shared workspace.</p></div><div class="heading-actions"><button class="btn btn-light notify-button" id="enableNotifications" type="button">Enable desktop notifications</button><div class="workspace-state"><span class="live-dot"></span>Online</div></div></section>
+<section class="top-grid">
+<article class="upload-panel"><div class="panel-top"><div><span class="eyebrow eyebrow-light">ADD A DOCUMENT</span><h2>Upload an EPD</h2><p>PDFs are uploaded immediately and analysed in the background. The page stays responsive while OCR runs.</p></div><span class="pdf-badge">PDF</span></div>
+<form id="uploadForm"><label id="dropZone" class="drop-zone"><span class="drop-icon">↑</span><span class="drop-title" id="dropTitle">Drop PDFs here</span><span class="drop-sub">Choose one or many PDFs · max {{ max_upload_mb }} MB each</span><span class="drop-file" id="dropFile"></span><input id="fileInput" name="files" type="file" accept="application/pdf,.pdf" multiple></label>
+<div class="upload-progress" id="uploadProgress" hidden><div class="upload-progress-top"><span id="uploadStatus">Uploading…</span><strong id="uploadPercent">0%</strong></div><div class="upload-progress-track"><span id="uploadProgressBar"></span></div></div>
+<div class="upload-actions"><span class="helper">Parser {{ parser_version }} · OCR enabled</span><button class="btn btn-accent" id="uploadButton" type="submit">Add to inventory →</button></div></form></article>
+<section class="metric-grid"><article class="metric-card metric-featured"><div class="metric-label">Total EPDs</div><div id="statTotal" class="metric-number">{{ counts.total }}</div><div class="metric-caption">Documents</div></article><article class="metric-card"><div class="metric-label">Ready</div><div id="statProcessed" class="metric-number">{{ counts.processed }}</div><div class="metric-caption">Processed</div></article><article class="metric-card"><div class="metric-label">Processing</div><div id="statProcessing" class="metric-number">{{ counts.processing }}</div><div class="metric-caption">Background jobs</div></article><article class="metric-card"><div class="metric-label">Attention</div><div id="statErrors" class="metric-number">{{ counts.errors }}</div><div class="metric-caption">Needs review</div></article></section>
+</section>
+
+<section id="analytics" class="analytics-section">
+<div class="section-title-row"><div><span class="eyebrow">ANALYTICS</span><h2>Lifecycle comparison</h2><p>Compare the same lifecycle modules across all processed products. On this inventory view, A1–A3 is calculated as A1 + A2 + A3.</p></div></div>
+<div class="analytics-tabs" id="comparisonTabs"><button class="active" data-indicator="GWP_tot">GWP-total</button><button data-indicator="EPR">EPR</button><button data-indicator="EPNR">EPNR</button></div>
+<div class="comparison-card"><div class="comparison-meta"><div><strong id="comparisonTitle">GWP-total · module comparison</strong><span>Each row is a PDF; A1–A3 is the derived sum of A1 + A2 + A3.</span></div><span id="comparisonUnit" class="chart-note">kg CO₂e</span></div>
+<div class="heatmap-shell"><div id="portfolioHeatmap" class="portfolio-heatmap"></div></div></div>
+</section>
+
+<section class="inventory-section"><div class="section-title-row"><div><span class="eyebrow">DATABASE</span><h2>Current EPDs</h2><p>Open an EPD for the product-specific lifecycle profile and the EPD-style LCA table.</p></div><label class="search-wrap"><span>⌕</span><input id="search" type="search" placeholder="Search PDF, product or status…"></label></div>
+<div class="inventory-toolbar">
+  <label class="select-all-wrap"><input type="checkbox" id="selectAll"> <span>Select all</span></label>
+  <button class="btn btn-danger" id="deleteSelected" type="button" disabled>Delete selected</button>
+</div>
+<div class="table-card"><table><thead><tr><th class="select-col"></th><th>PDF document</th><th>GWP · A–D TOTAL</th><th>EPR · A–D TOTAL</th><th>EPNR · A–D TOTAL</th><th>Status</th><th></th></tr></thead><tbody id="inventoryBody">{% for row in rows %}<tr data-id="{{ row.id }}" data-search="{{ (row.filename ~ ' ' ~ row.product_name ~ ' ' ~ row.status)|lower }}"><td class="select-col"><input class="row-select" type="checkbox" value="{{ row.id }}" aria-label="Select {{ row.filename }}"></td><td><a class="product-cell" href="/document/{{ row.id }}"><strong>{{ row.filename }}</strong>{% if row.product_name and row.product_name != row.filename %}<span>{{ row.product_name }}</span>{% endif %}</a></td><td>{% if row.GWP_tot %}<b>{{ row.GWP_tot.value }}</b><small>kg CO₂e · A–D</small>{% else %}<span class="missing">—</span>{% endif %}</td><td>{% if row.EPR %}<b>{{ row.EPR.value_kWh if row.EPR.value_kWh is not none else row.EPR.value }}</b><small>{{ 'kWh' if row.EPR.value_kWh is not none else 'MJ' }} · A–D</small>{% else %}<span class="missing">—</span>{% endif %}</td><td>{% if row.EPNR %}<b>{{ row.EPNR.value_kWh if row.EPNR.value_kWh is not none else row.EPNR.value }}</b><small>{{ 'kWh' if row.EPNR.value_kWh is not none else 'MJ' }} · A–D</small>{% else %}<span class="missing">—</span>{% endif %}</td><td><span class="status status-{{ row.status }}">{{ row.status }}</span></td><td class="right"><a class="view-link" href="/document/{{ row.id }}">View →</a></td></tr>{% else %}<tr><td colspan="7"><div class="empty-state"><span class="empty-mark">EP</span><strong>No EPDs yet</strong><span>Add the first PDF above.</span></div></td></tr>{% endfor %}</tbody></table></div></section>
+<footer class="footer"><span>EPD Inventory</span><span>Shared environmental data workspace</span></footer>
+</main>
+<script>
+const phaseOrder=['A1-A3','A4','A5','B1','B2','B3','B4','B5','B6','B7','C1','C2','C3','C4','D'];
+const indicatorConfig={GWP_tot:{title:'GWP-total · module comparison',unit:'kg CO₂e'},EPR:{title:'EPR · module comparison',unit:'MJ'},EPNR:{title:'EPNR · module comparison',unit:'MJ'}};
+let currentPortfolio={{ portfolio|tojson }};
+
+const statTotal=document.getElementById('statTotal');
+const statProcessed=document.getElementById('statProcessed');
+const statProcessing=document.getElementById('statProcessing');
+const statErrors=document.getElementById('statErrors');
+
+function n(v){const x=Number(String(v??'').replace(',','.'));return Number.isFinite(x)?x:null}
+function fmt(v){return Number.isFinite(v)?new Intl.NumberFormat('en-GB',{maximumFractionDigits:4}).format(v):'—'}
+function esc(s){return String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
+
+function drawHeatmap(indicator){
+ const cfg=indicatorConfig[indicator],box=document.getElementById('portfolioHeatmap');
+ document.getElementById('comparisonTitle').textContent=cfg.title;
+ document.getElementById('comparisonUnit').textContent=cfg.unit;
+
+ const rows=currentPortfolio.map(p=>{
+   const modules=p.modules?.[indicator]||{};
+
+   // INDEX comparison rule:
+   // A1-A3 is ALWAYS the sum of A1 + A2 + A3.
+   // This is deliberately different from the source-style detail table,
+   // where the EPD's own consolidated A1-A3 may be shown.
+   const a1=n(modules['A1']);
+   const a2=n(modules['A2']);
+   const a3=n(modules['A3']);
+
+   const productionValues=[a1,a2,a3].filter(v=>v!==null);
+   const derivedA1A3=productionValues.length ? productionValues.reduce((s,v)=>s+v,0) : null;
+
+   const vals=phaseOrder.map(ph=>ph==='A1-A3'
+      ? derivedA1A3
+      : n(modules[ph])
+   );
+
+   return {...p,vals};
+ }).filter(p=>p.vals.some(v=>v!==null));
+
+ if(!rows.length){
+   box.innerHTML='<div class="chart-empty"><strong>No processed values available.</strong><span>Processed EPDs will appear here automatically.</span></div>';
+   return;
+ }
+
+ const all=rows.flatMap(r=>r.vals).filter(v=>v!==null);
+ const max=Math.max(...all.map(v=>Math.abs(v)),1);
+
+ let html=`<div class="heatmap-row heatmap-head"><div class="heat-product">PDF document</div>${phaseOrder.map(p=>`<div title="${p==='A1-A3'?'A1 + A2 + A3':''}">${p}</div>`).join('')}</div>`;
+
+ rows.forEach((r,index)=>{
+   html+=`<div class="heatmap-row">
+     <div class="heat-product" title="${esc(r.filename)}"><span class="rank-dot">${index+1}</span><span>${esc(r.filename)}</span></div>`;
+   r.vals.forEach(v=>{
+     if(v===null){html+='<div class="heat-cell empty">—</div>';return;}
+     const ratio=Math.min(1,Math.abs(v)/max);
+     const opacity=(0.14+ratio*0.72).toFixed(2);
+     const neg=v<0;
+     html+=`<div class="heat-cell ${neg?'negative':''}" style="--heat-opacity:${opacity}" title="${esc(r.filename)} · ${indicator} · ${v}">${fmt(v)}</div>`;
+   });
+   html+='</div>';
+ });
+ box.innerHTML=html;
+}
+
+function updateCounts(c){
+ statTotal.textContent=c.total??0;
+ statProcessed.textContent=c.processed??0;
+ statProcessing.textContent=c.processing??0;
+ statErrors.textContent=c.errors??0;
+}
+
+function renderRows(rows){
+ const body=document.getElementById('inventoryBody');
+ body.innerHTML='';
+ if(!rows.length){
+   body.innerHTML='<tr><td colspan="7"><div class="empty-state"><span class="empty-mark">EP</span><strong>No EPDs yet</strong><span>Add the first PDFs above.</span></div></td></tr>';
+   return;
+ }
+ rows.forEach(r=>{
+   const gwp=r.GWP_tot,epr=r.EPR,epnr=r.EPNR;
+   const tr=document.createElement('tr');
+   tr.dataset.id=r.id;
+   tr.dataset.search=(r.filename+' '+r.product_name+' '+r.status).toLowerCase();
+   tr.innerHTML=`<td class="select-col"><input class="row-select" type="checkbox" value="${esc(r.id)}" aria-label="Select ${esc(r.filename)}"></td>
+   <td><a class="product-cell" href="/document/${encodeURIComponent(r.id)}"><strong>${esc(r.filename)}</strong>${r.product_name&&r.product_name!==r.filename?`<span>${esc(r.product_name)}</span>`:''}</a></td>
+   <td>${gwp?`<b>${esc(gwp.value)}</b><small>kg CO₂e · A–D</small>`:'<span class="missing">—</span>'}</td>
+   <td>${epr?`<b>${esc(epr.value_kWh!=null?epr.value_kWh:epr.value)}</b><small>${epr.value_kWh!=null?'kWh':'MJ'} · A–D</small>`:'<span class="missing">—</span>'}</td>
+   <td>${epnr?`<b>${esc(epnr.value_kWh!=null?epnr.value_kWh:epnr.value)}</b><small>${epnr.value_kWh!=null?'kWh':'MJ'} · A–D</small>`:'<span class="missing">—</span>'}</td>
+   <td><span class="status status-${esc(r.status)}">${esc(r.status)}</span>${r.error?`<small class="error-text">${esc(r.error)}</small>`:''}</td>
+   <td class="row-actions"><a class="view-link" href="/document/${encodeURIComponent(r.id)}">View →</a><button class="delete-row" type="button" data-id="${esc(r.id)}" data-filename="${esc(r.filename)}">Delete</button></td>`;
+   body.appendChild(tr);
+ });
+ updateSelectionState();
+ applySearch();
+}
+
+function updateSelectionState(){
+ const checks=[...document.querySelectorAll('.row-select')];
+ const selected=checks.filter(c=>c.checked);
+ const all=document.getElementById('selectAll');
+ const btn=document.getElementById('deleteSelected');
+
+ if(all){
+   all.checked=checks.length>0 && selected.length===checks.length;
+   all.indeterminate=selected.length>0 && selected.length<checks.length;
+ }
+ if(btn){
+   btn.disabled=selected.length===0;
+   btn.textContent=selected.length?`Delete selected (${selected.length})`:'Delete selected';
+ }
+}
+
+function applySearch(){
+ const q=document.getElementById('search').value.toLowerCase().trim();
+ document.querySelectorAll('#inventoryBody tr[data-search]').forEach(r=>{
+   r.hidden=!!q && !r.dataset.search.includes(q);
+ });
+}
+
+let previousStatuses={};
+let initializedStatusSnapshot=false;
+let notificationTimer=null;
+
+function showCompletionToast(filename,status){
+ const toast=document.getElementById('completionToast');
+ const title=document.getElementById('completionTitle');
+ const text=document.getElementById('completionText');
+ const ok=status==='processed';
+ toast.classList.toggle('error',!ok);
+ title.textContent=ok?'EPD analysis completed':'EPD analysis finished with an error';
+ text.textContent=filename+(ok?' is ready to review.':' needs attention.');
+ toast.hidden=false;
+ clearTimeout(notificationTimer);
+ notificationTimer=setTimeout(()=>toast.hidden=true,7000);
+ if('Notification' in window && Notification.permission==='granted'){
+   try{new Notification(ok?'EPD analysis completed':'EPD analysis error',{body:text.textContent,tag:'epd-'+filename});}catch(_){}
+ }
+}
+document.getElementById('completionClose').addEventListener('click',()=>{document.getElementById('completionToast').hidden=true;});
+
+function updateNotificationButton(){
+ const b=document.getElementById('enableNotifications');
+ if(!b)return;
+ if(!('Notification' in window)){b.textContent='Desktop notifications unavailable';b.disabled=true;return;}
+ if(Notification.permission==='granted'){b.textContent='Desktop notifications enabled';b.classList.add('notification-enabled');}
+ else if(Notification.permission==='denied'){b.textContent='Notifications blocked in browser';}
+ else {b.textContent='Enable desktop notifications';}
+}
+
+document.getElementById('enableNotifications')?.addEventListener('click',async()=>{
+ if(!('Notification' in window))return;
+ const permission=await Notification.requestPermission();
+ updateNotificationButton();
+ if(permission==='granted'){
+   showCompletionToast('Desktop notifications','You will be notified when an EPD finishes processing.','processed');
+ }
+});
+updateNotificationButton();
+
+async function refresh(){
+ try{
+  const r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)return;
+  const d=await r.json();
+  currentPortfolio=d.portfolio||[];
+  updateCounts(d.counts||{});
+  drawHeatmap(document.querySelector('#comparisonTabs button.active')?.dataset.indicator||'GWP_tot');
+  if(d.rows){
+   for(const row of d.rows){
+    const old=previousStatuses[row.id];
+    if(initializedStatusSnapshot && old && ['queued','processing'].includes(old) && ['processed','error'].includes(row.status)){
+      showCompletionToast(row.filename,row.status);
+    }
+    previousStatuses[row.id]=row.status;
+   }
+   renderRows(d.rows);
+  }
+  initializedStatusSnapshot=true;
+ }catch(_){ }
+}
+
+document.querySelectorAll('#comparisonTabs button').forEach(b=>b.addEventListener('click',()=>{
+ document.querySelectorAll('#comparisonTabs button').forEach(x=>x.classList.remove('active'));
+ b.classList.add('active');
+ drawHeatmap(b.dataset.indicator);
+}));
+
+const search=document.getElementById('search');
+search.addEventListener('input',applySearch);
+
+document.getElementById('selectAll').addEventListener('change',e=>{
+ document.querySelectorAll('.row-select').forEach(c=>c.checked=e.target.checked);
+ updateSelectionState();
+});
+
+document.getElementById('inventoryBody').addEventListener('change',e=>{
+ if(e.target.classList.contains('row-select'))updateSelectionState();
+});
+
+async function deleteDocuments(ids, description){
+ if(!ids.length)return;
+ const label=ids.length===1?description:`${ids.length} selected EPDs`;
+ if(!confirm(`Remove ${label} from the inventory?\n\nThis deletes the stored PDF and its extracted results. This cannot be undone.`))return;
+
+ const response=await fetch('/delete',{
+   method:'POST',
+   headers:{'Content-Type':'application/json','Cache-Control':'no-store'},
+   body:JSON.stringify({ids})
+ });
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok){
+   alert(data.message||'Could not delete the selected EPDs.');
+   return;
+ }
+
+ await refresh();
+}
+
+document.getElementById('inventoryBody').addEventListener('click',async e=>{
+ const button=e.target.closest('.delete-row');
+ if(!button)return;
+ e.preventDefault();
+ e.stopPropagation();
+ await deleteDocuments([button.dataset.id],button.dataset.filename||'this EPD');
+});
+
+document.getElementById('deleteSelected').addEventListener('click',async()=>{
+ const ids=[...document.querySelectorAll('.row-select:checked')].map(c=>c.value);
+ await deleteDocuments(ids,'the selected EPDs');
+});
+
+const uploadForm=document.getElementById('uploadForm');
+const fileInput=document.getElementById('fileInput');
+const dropZone=document.getElementById('dropZone');
+const uploadButton=document.getElementById('uploadButton');
+const uploadProgress=document.getElementById('uploadProgress');
+const uploadProgressBar=document.getElementById('uploadProgressBar');
+const uploadPercent=document.getElementById('uploadPercent');
+const uploadStatus=document.getElementById('uploadStatus');
+const dropTitle=document.getElementById('dropTitle');
+const dropFile=document.getElementById('dropFile');
+
+function showFiles(files){
+ const arr=[...files];
+ if(!arr.length)return;
+ dropTitle.textContent=arr.length===1?'1 PDF ready':`${arr.length} PDFs ready`;
+ dropFile.textContent=arr.length===1?arr[0].name:`${arr.length} PDF files selected`;
+}
+
+fileInput.addEventListener('change',()=>showFiles(fileInput.files));
+
+dropZone.addEventListener('dragover',e=>{
+ e.preventDefault();
+ dropZone.classList.add('dragging');
+});
+dropZone.addEventListener('dragleave',()=>dropZone.classList.remove('dragging'));
+dropZone.addEventListener('drop',e=>{
+ e.preventDefault();
+ dropZone.classList.remove('dragging');
+ if(e.dataTransfer.files.length){
+   fileInput.files=e.dataTransfer.files;
+   showFiles(fileInput.files);
+ }
+});
+
+uploadForm.addEventListener('submit',e=>{
+ e.preventDefault();
+
+ const selected=[...fileInput.files];
+ if(!selected.length){
+   alert('Please select at least one PDF.');
+   return;
+ }
+
+ const invalid=selected.find(f=>!f.name.toLowerCase().endsWith('.pdf'));
+ if(invalid){
+   alert(`"${invalid.name}" is not a PDF.`);
+   return;
+ }
+
+ uploadButton.disabled=true;
+ uploadProgress.hidden=false;
+ uploadStatus.textContent=selected.length===1?'Uploading PDF…':`Uploading ${selected.length} PDFs…`;
+ uploadPercent.textContent='0%';
+ uploadProgressBar.style.width='0%';
+
+ const xhr=new XMLHttpRequest();
+ xhr.open('POST','/upload',true);
+ xhr.setRequestHeader('X-Requested-With','XMLHttpRequest');
+
+ xhr.upload.onprogress=ev=>{
+   if(!ev.lengthComputable)return;
+   const p=Math.round(ev.loaded/ev.total*100);
+   uploadPercent.textContent=p+'%';
+   uploadProgressBar.style.width=p+'%';
+   if(p>=100)uploadStatus.textContent=`Upload complete — ${selected.length} analysis job(s) queued…`;
+ };
+
+ xhr.onload=async()=>{
+   let data={};
+   try{data=JSON.parse(xhr.responseText||'{}')}catch(_){}
+
+   if(xhr.status>=200&&xhr.status<300){
+     const queued=data.queued?.length||0;
+     const dup=data.duplicates?.length||0;
+     const errs=data.errors?.length||0;
+
+     uploadPercent.textContent='100%';
+     uploadProgressBar.style.width='100%';
+
+     if(errs){
+       uploadStatus.textContent=`${queued} queued · ${dup} already in inventory · ${errs} failed`;
+     }else if(dup){
+       uploadStatus.textContent=`${queued} queued · ${dup} already in inventory`;
+     }else{
+       uploadStatus.textContent=`${queued} PDF${queued===1?'':'s'} queued for analysis`;
+     }
+
+     fileInput.value='';
+     dropFile.textContent='';
+     setTimeout(refresh,400);
+   }else{
+     uploadStatus.textContent=data.message||`Upload failed (${xhr.status})`;
+     uploadPercent.textContent='';
+     uploadProgressBar.style.width='0%';
+   }
+
+   uploadButton.disabled=false;
+ };
+
+ xhr.onerror=()=>{
+   uploadStatus.textContent='Upload failed — check the server.';
+   uploadButton.disabled=false;
+ };
+
+ const fd=new FormData();
+ selected.forEach(f=>fd.append('files',f));
+ xhr.send(fd);
+});
+
+drawHeatmap('GWP_tot');
+try{if('Notification' in window && Notification.permission==='default') Notification.requestPermission();}catch(_){}
+refresh();
+setInterval(refresh,2500);
+</script></script></body></html>

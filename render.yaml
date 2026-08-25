@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: epd-inventory
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    envVars:
+      - key: EPD_STORAGE_DIR
+        value: /var/data
+      - key: EPD_MAX_BACKGROUND_JOBS
+        value: "2"
+      - key: MAX_UPLOAD_MB
+        value: "50"
+      - key: EPD_SESSION_SECRET
+        generateValue: true
+    disk:
+      name: epd-data
+      mountPath: /var/data
+      sizeGB: 10
